@@ -1,0 +1,104 @@
+package com.reubendaysh.gtaworkout
+
+import android.app.Activity
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+// The tick box screen for one workout.
+class ChecklistActivity : Activity() {
+    private val handler = Handler(Looper.getMainLooper())
+    private val workout by lazy { Workout.valueOf(intent.getStringExtra("workout")!!) }
+    private val test by lazy { intent.getBooleanExtra("test", false) }
+    private val boxes = mutableListOf<CheckBox>()
+    private lateinit var message: TextView
+    private var toast: Toast? = null
+
+    private val tick = object : Runnable {
+        override fun run() {
+            refresh()
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val pad = (24 * resources.displayMetrics.density).toInt()
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        page.addView(Button(this).apply {
+            text = "Back"
+            setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(-2, -2))
+        page.addView(TextView(this).apply {
+            text = workout.title
+            textSize = 28f
+            setTextColor(workout.colour)
+            setPadding(0, pad, 0, pad / 3)
+        })
+        message = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, 0, 0, pad / 2)
+        }
+        page.addView(message)
+        workout.exercises.forEachIndexed { index, name ->
+            val box = CheckBox(this).apply {
+                text = name
+                textSize = 18f
+                setTextColor(Color.WHITE)
+                buttonTintList = ColorStateList.valueOf(workout.colour)
+                setPadding(pad / 2, pad / 2, 0, pad / 2)
+                // A click only happens when you tap, not when the screen redraws.
+                setOnClickListener { toggle(index, isChecked) }
+            }
+            boxes.add(box)
+            page.addView(box, LinearLayout.LayoutParams(-1, -2))
+        }
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(0xFF111111.toInt())
+            fitsSystemWindows = true
+            addView(page)
+        })
+    }
+
+    override fun onResume() { super.onResume(); tick.run() }
+    override fun onPause() { super.onPause(); handler.removeCallbacks(tick) }
+
+    private fun toggle(box: Int, on: Boolean) {
+        val before = workout.state(this, test)
+        workout.tick(this, test, box, on)
+        val after = workout.state(this, test)
+        refresh()
+        if (!on || before.coolingDown()) return
+        val level = Math.floorDiv(after.shown(), TICKS_PER_LEVEL)
+        show(when {
+            level > Math.floorDiv(before.shown(), TICKS_PER_LEVEL) -> "Level up! ${workout.title} level $level"
+            after.coolingDown() -> "${workout.title} workout complete"
+            else -> "Progress made: ${after.count} of $TICKS_TO_COMPLETE"
+        })
+    }
+
+    // A small message that fades by itself.
+    private fun show(text: String) {
+        toast?.cancel()
+        toast = Toast.makeText(this, text, Toast.LENGTH_SHORT).also { it.show() }
+    }
+
+    private fun refresh() {
+        val s = workout.state(this, test)
+        boxes.forEachIndexed { index, box -> box.isChecked = s.ticks and (1 shl index) != 0 }
+        message.text = if (s.coolingDown()) "Workout complete. Rest and Recover."
+            else "Tick any $TICKS_TO_COMPLETE to complete this workout."
+    }
+}

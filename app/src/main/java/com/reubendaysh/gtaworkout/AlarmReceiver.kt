@@ -19,6 +19,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val workout = Workout.valueOf(name)
         val test = intent.getBooleanExtra("test", false)
         workout.schedule(context, test) // line up the one after this
+        val left = intent.getIntExtra("left", WINDOW_HOURS)
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel("reminders", "Reminders", NotificationManager.IMPORTANCE_HIGH)
@@ -30,8 +31,11 @@ class AlarmReceiver : BroadcastReceiver() {
             workout.ordinal,
             Notification.Builder(context, "reminders")
                 .setSmallIcon(R.drawable.ic_dumbbell)
-                .setContentTitle("${workout.title} window open")
-                .setContentText("You have ${if (test) "1 minute" else "48 hours"} to earn a point.")
+                .setContentTitle(
+                    if (left == WINDOW_HOURS) "${workout.title} window open"
+                    else "${workout.title}: ${left}h left"
+                )
+                .setContentText("Complete your ${workout.title.lowercase()} workout within ${left}h.")
                 .setContentIntent(openApp)
                 .setAutoCancel(true)
                 .build()
