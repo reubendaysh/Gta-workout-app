@@ -13,10 +13,12 @@ class AlarmReceiver : BroadcastReceiver() {
         val name = intent.getStringExtra("workout")
         if (name == null) {
             // Phone restarted or app updated: alarms were wiped, so set them again.
-            Workout.values().forEach { it.schedule(context) }
+            Workout.values().forEach { it.schedule(context, false) }
             return
         }
         val workout = Workout.valueOf(name)
+        val test = intent.getBooleanExtra("test", false)
+        workout.schedule(context, test) // line up the one after this
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel("reminders", "Reminders", NotificationManager.IMPORTANCE_HIGH)
@@ -29,7 +31,7 @@ class AlarmReceiver : BroadcastReceiver() {
             Notification.Builder(context, "reminders")
                 .setSmallIcon(R.drawable.ic_dumbbell)
                 .setContentTitle("${workout.title} window open")
-                .setContentText("Time for your next ${workout.title.lowercase()} workout.")
+                .setContentText("You have ${if (test) "1 minute" else "48 hours"} to earn a point.")
                 .setContentIntent(openApp)
                 .setAutoCancel(true)
                 .build()

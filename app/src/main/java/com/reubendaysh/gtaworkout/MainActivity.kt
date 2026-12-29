@@ -57,7 +57,17 @@ class MainActivity : Activity() {
             page.addView(View(this).apply { setBackgroundColor(0xFF333333.toInt()) },
                 LinearLayout.LayoutParams(-1, dp(1)))
         }
-        testMode = Switch(this).apply { text = "Test mode (1 minute timers)"; setTextColor(grey) }
+        testMode = Switch(this).apply {
+            text = "Test mode (1 minute timers)"
+            setTextColor(grey)
+            isChecked = profile.getBoolean("test", false)
+            setOnCheckedChangeListener { _, on ->
+                profile.edit().putBoolean("test", on).apply()
+                // Test progress starts from zero each time and is thrown away after.
+                Workout.values().forEach { it.reset(this@MainActivity, true) }
+                refresh()
+            }
+        }
         page.addView(testMode, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(32) })
 
         setContentView(ScrollView(this).apply {
@@ -125,50 +135,77 @@ class MainActivity : Activity() {
         photo.setImageBitmap(BitmapFactory.decodeFile(photoFile.path, options))
     }
 
+    private val test get() = testMode.isChecked
+
     private fun row(workout: Workout): LinearLayout {
-        val level = text("", 72f, Color.WHITE)
-        val label = text("${workout.title} level", 16f, Color.WHITE)
-        val points = text("", 14f, Color.WHITE).apply { gravity = Gravity.END }
-        val status = text("", 14f, grey).apply { gravity = Gravity.END }
+        val ring = Ring(this)
+        val label = text(workout.title, 22f, Color.WHITE)
+        val status = text("", 14f, grey)
 
         refreshers.add {
-            val total = workout.points(this)
-            // floorDiv keeps levels right below zero: -1 point is level -1, 3 of 4.
-            level.text = Math.floorDiv(total, POINTS_PER_LEVEL).toString()
-            points.text = "${Math.floorMod(total, POINTS_PER_LEVEL)} of $POINTS_PER_LEVEL points"
-            val left = workout.nextAt(this) - System.currentTimeMillis()
-            status.text = if (left <= 0) "Ready now" else "Ready in ${time(left)}"
+            val now = System.currentTimeMillis()
+            val s = workout.state(this, test)
+            // Ticks count as part of a point, so one box already moves the ring.
+            val partial = Integer.bitCount(s.ticks).toFloat() / TICKS_PER_POINT
+            val progress = (Math.floorMod(s.points, POINTS_PER_LEVEL) + partial) / POINTS_PER_LEVEL
+            ring.show(Math.floorDiv(s.points, POINTS_PER_LEVEL), progress)
+            status.text = when {
+                s.openAt == 0L -> "Window open"
+                s.openAt > now -> "Next window in ${time(s.openAt - now)}"
+                else -> "Window closes in ${time(s.openAt + workout.windowLength(test) - now)}"
+            }
         }
 
-        val leftSide = LinearLayout(this).apply {
+        val words = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(level); addView(label)
-        }
-        val rightSide = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(points); addView(status)
+            setPadding(dp(20), 0, 0, 0)
+            addView(label); addView(status)
         }
         return LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(16), 0, dp(20))
-            addView(leftSide, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(rightSide)
-            setOnClickListener { choose(workout) }
+            setPadding(0, dp(20), 0, dp(20))
+            addView(ring, LinearLayout.LayoutParams(dp(96), dp(96)))
+            addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+            isFocusable = true
+            setOnClickListener { checklist(workout) }
         }
     }
 
-    // Tapping a row asks what to do.
-    private fun choose(workout: Workout) {
-        val dialog = AlertDialog.Builder(this).setTitle(workout.title)
-        val open = workout.nextAt(this) <= System.currentTimeMillis()
-        dialog.setMessage(if (open) "Did you finish a workout?" else "Still recharging.")
-        if (open) dialog.setPositiveButton("Log workout") { _, _ ->
-            workout.log(this, testMode.isChecked); refresh()
+    // The tick box list for one workout.
+    private fun checklist(workout: Workout) {
+        val s = workout.state(this, test)
+        val dialog = AlertDialog.Builder(this)
+        if (s.openAt > System.currentTimeMillis()) {
+            dialog.setTitle("${workout.title}: cooling down")
+                .setMessage("Next window in ${time(s.openAt - System.currentTimeMillis())}.")
+            if (workout.canUndo(this, test)) dialog.setNeutralButton("Undo last point") { _, _ ->
+                workout.undo(this, test); refresh()
+            }
+        } else {
+            val ticked = BooleanArray(workout.exercises.size) { s.ticks and (1 shl it) != 0 }
+            dialog.setTitle("${workout.title}: tick any $TICKS_PER_POINT")
+                .setMultiChoiceItems(workout.exercises.toTypedArray(), ticked) { list, box, on ->
+                    val before = Math.floorDiv(workout.state(this, test).points, POINTS_PER_LEVEL)
+                    val earned = workout.tick(this, test, box, on)
+                    val after = workout.state(this, test)
+                    refresh()
+                    if (earned) {
+                        list.dismiss()
+                        val level = Math.floorDiv(after.points, POINTS_PER_LEVEL)
+                        if (level > before) popup("Level up!", "${workout.title} is now level $level.")
+                        else popup("Point earned", "${workout.title} is done for this window.")
+                    } else if (on) {
+                        popup("Progress made",
+                            "${Integer.bitCount(after.ticks)} of $TICKS_PER_POINT towards a ${workout.title.lowercase()} point.")
+                    }
+                }
         }
-        if (workout.canUndo(this)) dialog.setNeutralButton("Undo last") { _, _ ->
-            workout.undo(this); refresh()
-        }
-        dialog.setNegativeButton("Cancel", null).show()
+        dialog.setPositiveButton("Close", null).show()
+    }
+
+    private fun popup(title: String, message: String) {
+        AlertDialog.Builder(this).setTitle(title).setMessage(message)
+            .setPositiveButton("OK", null).show()
     }
 
     private fun refresh() = refreshers.forEach { it() }
