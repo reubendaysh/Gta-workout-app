@@ -6,36 +6,54 @@ import android.content.Context
 import android.content.Intent
 
 // ---- The rules. Change these numbers to tune the app. ----
-const val MAX_LEVEL = 4
-const val WORKOUTS_PER_LEVEL = 4
+const val POINTS_PER_LEVEL = 4
+const val GRACE_HOURS = 48 // after a window opens, lose 1 point per this long
 const val HOUR = 60 * 60 * 1000L
 
-enum class Workout(val title: String, val rechargeHours: Int, val colour: Int) {
-    STRENGTH("Strength", 48, 0xFFF2A33A.toInt()),
-    CARDIO("Cardio", 24, 0xFF4FA8FF.toInt());
+enum class Workout(val title: String, val rechargeHours: Int) {
+    STRENGTH("Strength", 48),
+    CARDIO("Cardio", 24);
 
     private fun prefs(c: Context) = c.getSharedPreferences("workouts", Context.MODE_PRIVATE)
 
-    fun count(c: Context) = prefs(c).getInt("${name}_count", 0)
     fun nextAt(c: Context) = prefs(c).getLong("${name}_next", 0)
-    fun rechargeLength(c: Context) = prefs(c).getLong("${name}_length", rechargeHours * HOUR)
+    fun canUndo(c: Context) = prefs(c).contains("${name}_old_points")
+
+    // Saved points, minus any lost since the window opened. No upper or lower limit.
+    fun points(c: Context): Int {
+        val saved = prefs(c).getInt("${name}_count", 0)
+        val next = nextAt(c)
+        if (next == 0L) return saved
+        val grace = prefs(c).getLong("${name}_grace", GRACE_HOURS * HOUR)
+        val late = System.currentTimeMillis() - next
+        return saved - (maxOf(0L, late) / grace).toInt()
+    }
 
     fun log(c: Context, testMode: Boolean) {
         val length = if (testMode) 60_000L else rechargeHours * HOUR
-        prefs(c).edit()
-            .putInt("${name}_count", count(c) + 1)
-            .putLong("${name}_length", length)
+        val p = prefs(c)
+        p.edit()
+            // Remember how things were, for Undo.
+            .putInt("${name}_old_points", points(c))
+            .putLong("${name}_old_next", nextAt(c))
+            .putLong("${name}_old_grace", p.getLong("${name}_grace", GRACE_HOURS * HOUR))
+            .putInt("${name}_count", points(c) + 1)
+            .putLong("${name}_grace", if (testMode) 60_000L else GRACE_HOURS * HOUR)
             .putLong("${name}_next", System.currentTimeMillis() + length)
             .apply()
         schedule(c)
     }
 
     fun undo(c: Context) {
-        prefs(c).edit()
-            .putInt("${name}_count", maxOf(0, count(c) - 1))
-            .putLong("${name}_next", 0)
+        val p = prefs(c)
+        p.edit()
+            .putInt("${name}_count", p.getInt("${name}_old_points", 0))
+            .putLong("${name}_next", p.getLong("${name}_old_next", 0))
+            .putLong("${name}_grace", p.getLong("${name}_old_grace", GRACE_HOURS * HOUR))
+            .remove("${name}_old_points")
             .apply()
         c.getSystemService(AlarmManager::class.java).cancel(alarm(c))
+        schedule(c)
     }
 
     // Ask Android to wake us when the window reopens.
