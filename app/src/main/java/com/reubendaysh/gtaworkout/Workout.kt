@@ -94,6 +94,13 @@ enum class Workout(val title: String, val colour: Int, val exercises: List<Strin
         schedule(c, test)
     }
 
+    // Test mode: open a window right now instead of waiting for a tick.
+    fun startTest(c: Context) {
+        reset(c, true)
+        save(c, true, State(0, System.currentTimeMillis(), 0, 0))
+        schedule(c, true)
+    }
+
     // Set one alarm for the next thing worth telling you about.
     fun schedule(c: Context, test: Boolean) {
         val alarms = c.getSystemService(AlarmManager::class.java)

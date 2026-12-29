@@ -16,6 +16,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -29,6 +30,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val refreshers = mutableListOf<() -> Unit>()
     private lateinit var testMode: Switch
+    private lateinit var preview: Button
     private lateinit var photo: ImageView
     private val photoFile by lazy { File(filesDir, "profile") }
     private val profile by lazy { getSharedPreferences("profile", MODE_PRIVATE) }
@@ -66,11 +68,27 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on ->
                 profile.edit().putBoolean("test", on).apply()
                 // Test progress starts from zero each time and is thrown away after.
-                Workout.values().forEach { it.reset(this@MainActivity, true) }
+                Workout.values().forEach {
+                    if (on) it.startTest(this@MainActivity) else it.reset(this@MainActivity, true)
+                }
+                preview.visibility = if (on) View.VISIBLE else View.GONE
                 refresh()
             }
         }
         page.addView(testMode, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(32) })
+
+        preview = Button(this).apply {
+            text = "Preview notification"
+            visibility = if (testMode.isChecked) View.VISIBLE else View.GONE
+            // Sends the same message the 24 hour alarm would.
+            setOnClickListener {
+                sendBroadcast(Intent(this@MainActivity, AlarmReceiver::class.java)
+                    .putExtra("workout", Workout.STRENGTH.name)
+                    .putExtra("test", true)
+                    .putExtra("left", 24))
+            }
+        }
+        page.addView(preview)
 
         setContentView(ScrollView(this).apply {
             setBackgroundColor(0xFF111111.toInt())
