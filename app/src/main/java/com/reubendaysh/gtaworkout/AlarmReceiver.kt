@@ -32,10 +32,14 @@ class AlarmReceiver : BroadcastReceiver() {
             Notification.Builder(context, "reminders")
                 .setSmallIcon(R.drawable.ic_dumbbell)
                 .setContentTitle(
-                    if (left == WINDOW_HOURS) "${workout.title} window open"
+                    if (left == 0) "${workout.title} workout window expired"
+                    else if (left == WINDOW_HOURS) "${workout.title} window open"
                     else "${workout.title}: ${left}h left"
                 )
-                .setContentText("Complete your ${workout.title.lowercase()} workout within ${left}h.")
+                .setContentText(
+                    if (left == 0) "Some progress was lost. A new window opens in ${EXPIRED_HOURS}h."
+                    else "Complete your ${workout.title.lowercase()} workout within ${left}h."
+                )
                 .setContentIntent(openApp)
                 .setAutoCancel(true)
                 .build()

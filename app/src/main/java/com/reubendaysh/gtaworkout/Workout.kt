@@ -13,6 +13,7 @@ const val TICKS_PER_LEVEL = 12    // so one completed window is 25% of a level
 const val MISS_PENALTY = 3        // a missed window takes off 25%
 const val WINDOW_HOURS = 48
 const val COOLDOWN_HOURS = 48
+const val EXPIRED_HOURS = 2     // gap after a missed window
 val REMINDER_HOURS = listOf(24, 12, 6) // notify with this long left
 const val TEST_HOUR = 5_000L      // test mode: an "hour" lasts 5 seconds
 
@@ -20,9 +21,11 @@ const val TEST_HOUR = 5_000L      // test mode: an "hour" lasts 5 seconds
 // previous = the window you completed, so it can be un-completed.
 data class State(val total: Int, val openAt: Long, val ticks: Int, val previous: Long) {
     val count get() = Integer.bitCount(ticks) // ticks has one bit per box
-    fun coolingDown() = openAt > System.currentTimeMillis()
+    private fun waiting() = openAt > System.currentTimeMillis()
+    fun coolingDown() = waiting() && count >= TICKS_TO_COMPLETE // resting after success
+    fun expired() = waiting() && count < TICKS_TO_COMPLETE      // short gap after a miss
     // Banked progress, plus ticks in the window that is still open.
-    fun shown() = if (coolingDown()) total else total + count
+    fun shown() = if (waiting()) total else total + count
 }
 
 enum class Workout(val title: String, val colour: Int, val exercises: List<String>) {
@@ -50,12 +53,13 @@ enum class Workout(val title: String, val colour: Int, val exercises: List<Strin
         val now = System.currentTimeMillis()
         // Cooldown is over: clear the completed boxes.
         if (s.openAt <= now && s.count >= TICKS_TO_COMPLETE) s = s.copy(ticks = 0)
-        // Missed windows: keep the ticks, take the penalty, open again straight away.
+        // Missed windows: keep the ticks, take the penalty, then open again after the gap.
         if (s.openAt != 0L && now >= s.openAt + window(test)) {
-            val missed = (now - s.openAt - window(test)) / window(test) + 1
+            val cycle = window(test) + EXPIRED_HOURS * hour(test)
+            val missed = (now - s.openAt - window(test)) / cycle + 1
             s = s.copy(
                 total = s.total + s.count - MISS_PENALTY * missed.toInt(),
-                openAt = s.openAt + missed * window(test),
+                openAt = s.openAt + missed * cycle,
                 ticks = 0
             )
         }
@@ -75,6 +79,7 @@ enum class Workout(val title: String, val colour: Int, val exercises: List<Strin
     // Tick or untick a box.
     fun tick(c: Context, test: Boolean, box: Int, on: Boolean) {
         val old = state(c, test)
+        if (old.expired()) return
         val now = System.currentTimeMillis()
         val ticks = if (on) old.ticks or (1 shl box) else old.ticks and (1 shl box).inv()
         var s = old.copy(ticks = ticks)
@@ -109,7 +114,7 @@ enum class Workout(val title: String, val colour: Int, val exercises: List<Strin
         if (s.openAt == 0L) return
         val events = listOf(s.openAt to WINDOW_HOURS) +
             REMINDER_HOURS.map { s.openAt + (WINDOW_HOURS - it) * hour(test) to it } +
-            (s.openAt + window(test) to WINDOW_HOURS)
+            (s.openAt + window(test) to 0) // 0 hours left = expired
         val (time, hoursLeft) = events.first { it.first > System.currentTimeMillis() }
         val intent = alarm(c, test, hoursLeft)
         if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {

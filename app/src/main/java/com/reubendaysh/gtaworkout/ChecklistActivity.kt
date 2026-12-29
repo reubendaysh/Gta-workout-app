@@ -97,8 +97,12 @@ class ChecklistActivity : Activity() {
 
     private fun refresh() {
         val s = workout.state(this, test)
-        boxes.forEachIndexed { index, box -> box.isChecked = s.ticks and (1 shl index) != 0 }
-        message.text = if (s.coolingDown()) "Workout complete. Rest and Recover."
+        boxes.forEachIndexed { index, box ->
+            box.isChecked = s.ticks and (1 shl index) != 0
+            box.isEnabled = !s.expired()
+        }
+        message.text = if (s.expired()) "Workout window expired."
+            else if (s.coolingDown()) "Workout complete. Rest and Recover."
             else "Tick any $TICKS_TO_COMPLETE to complete this workout."
     }
 }
