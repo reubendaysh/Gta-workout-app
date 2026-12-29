@@ -35,20 +35,27 @@ data class State(
     fun shown() = if (waiting()) total else total + count * workout.unitsPerTick
 }
 
-// needed = how many it takes to complete a window.
-// onePerGroup: true = only one tick counts from each group.
+// needed = how many ticks it takes to complete a window. Any boxes count.
 enum class Workout(
     val title: String, val colour: Int, val needed: Int,
-    val onePerGroup: Boolean, val groups: List<Group>
+    val groups: List<Group>
 ) {
-    STRENGTH("Strength", 0xFFF2A33A.toInt(), 5, true, listOf(
-        Group("Chest and shoulders", listOf("Push-ups", "Dumbbell overhead press")),
-        Group("Back", listOf("Dumbbell rows", "Deadlifts")),
-        Group("Arms", listOf("Dumbbell curls", "Overhead extensions")),
-        Group("Legs", listOf("Bodyweight squats", "Goblet squats", "Bodyweight lunges", "Weighted lunges")),
-        Group("Core", listOf("Sit-ups", "Plank", "Crunches"))
+    STRENGTH("Strength", 0xFFF2A33A.toInt(), 5, listOf(
+        Group("Chest and shoulders", listOf(
+            "Push-ups (chest, triceps)", "Dumbbell overhead press (shoulders, triceps)"
+        )),
+        Group("Back", listOf(
+            "Dumbbell rows (upper back, lats)", "Deadlifts (hamstrings, glutes, lower back)"
+        )),
+        Group("Arms", listOf("Dumbbell curls (biceps)", "Overhead extensions (triceps)")),
+        Group("Legs", listOf(
+            "Bodyweight squats (quads, glutes)", "Goblet squats (quads, glutes)",
+            "Bodyweight lunges (quads, glutes)", "Weighted lunges (quads, glutes)",
+            "Calf raises (calves)"
+        )),
+        Group("Core", listOf("Sit-ups (abs, hip flexors)", "Plank (whole core)", "Crunches (abs)"))
     )),
-    CARDIO("Cardio", 0xFF4FA8FF.toInt(), 3, false, listOf(
+    CARDIO("Cardio", 0xFF4FA8FF.toInt(), 3, listOf(
         Group("Any three", listOf(
             "Walk 10 min", "Walk another 10 min", "Walk a final 10 min",
             "Jog 10 min", "Pedal machine 10 min", "Shadow boxing 10 min"
@@ -58,15 +65,7 @@ enum class Workout(
     val unitsPerTick get() = UNITS_PER_WORKOUT / needed
 
     // ticks has one bit per box, numbered down the screen.
-    fun count(ticks: Int): Int {
-        if (!onePerGroup) return Integer.bitCount(ticks)
-        var first = 0
-        return groups.count { group ->
-            val mask = ((1 shl group.exercises.size) - 1) shl first
-            first += group.exercises.size
-            ticks and mask != 0
-        }
-    }
+    fun count(ticks: Int) = Integer.bitCount(ticks)
 
     // Test mode has its own save file, so it can't touch your real progress.
     private fun prefs(c: Context, test: Boolean) =

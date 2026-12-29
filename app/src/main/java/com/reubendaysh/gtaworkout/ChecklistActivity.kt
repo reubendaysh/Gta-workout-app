@@ -55,7 +55,7 @@ class ChecklistActivity : Activity() {
         var index = 0 // boxes are numbered down the whole screen
         for (group in workout.groups) {
             page.addView(TextView(this).apply {
-                text = if (workout.onePerGroup) "${group.name} (pick one)" else group.name
+                text = group.name
                 textSize = 14f
                 setTextColor(Color.LTGRAY)
                 setPadding(0, pad / 2, 0, 0)
@@ -114,7 +114,6 @@ class ChecklistActivity : Activity() {
         }
         message.text = if (s.expired()) "Workout window expired."
             else if (s.coolingDown()) "Workout complete. Rest and Recover."
-            else if (workout.onePerGroup) "Tick one in each group to complete this workout."
             else "Tick any ${workout.needed} to complete this workout."
     }
 }
