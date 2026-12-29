@@ -200,7 +200,7 @@ class MainActivity : Activity() {
     }
 
     private fun row(workout: Workout): LinearLayout {
-        val ring = Ring(this)
+        val ring = Ring(this, workout.colour)
         val label = text(workout.title, 22f, Color.WHITE)
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
