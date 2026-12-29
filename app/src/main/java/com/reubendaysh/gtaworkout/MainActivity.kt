@@ -186,7 +186,7 @@ class MainActivity : Activity() {
         page.addView(line)
         refreshers.add {
             val past = workout.state(this, test).history.takeLast(10)
-            line.contentDescription = "${workout.title}: ${past.count { it.done }} of ${past.length} recent windows completed"
+            line.contentDescription = "${workout.title}: ${past.count { it.done }} of ${past.size} recent windows completed"
             dots.forEachIndexed { i, dot ->
                 val result = past.getOrNull(i)
                 dot.scaleX = if (result == null) 0.3f else 1f
