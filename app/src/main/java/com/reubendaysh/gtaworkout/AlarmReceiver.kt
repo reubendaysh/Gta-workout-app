@@ -57,13 +57,14 @@ class AlarmReceiver : BroadcastReceiver() {
 
     private fun post(context: Context, workout: Workout, left: Int) {
         val lower = workout.title.lowercase()
-        val (title, message) = when (left) {
-            0 -> "${workout.title} workout window expired" to "Some progress was lost."
-            WINDOW_HOURS -> "${workout.title} window open" to "Time for your $lower workout."
-            24 -> "${workout.title} reminder" to "Don't forget your $lower workout."
-            12 -> "${workout.title} window closing" to "There's still time to train."
-            else -> "${workout.title}: last chance" to "Your window is about to close."
+        val (title, choices) = when (left) {
+            0 -> "${workout.title} workout window expired" to Messages.expired
+            WINDOW_HOURS -> "${workout.title} window open" to Messages.opened
+            24 -> "${workout.title} reminder" to Messages.reminder
+            12 -> "${workout.title} window closing" to Messages.closing
+            else -> "${workout.title}: last chance" to Messages.lastChance
         }
+        val message = choices.random().replace("{workout}", lower)
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel("reminders", "Reminders", NotificationManager.IMPORTANCE_HIGH)
