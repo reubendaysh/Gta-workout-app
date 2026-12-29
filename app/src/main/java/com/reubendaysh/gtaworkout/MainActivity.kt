@@ -173,8 +173,8 @@ class MainActivity : Activity() {
         refreshers.add {
             val s = workout.state(this, test)
             ring.show(
-                Math.floorDiv(s.shown(), TICKS_PER_LEVEL),
-                Math.floorMod(s.shown(), TICKS_PER_LEVEL).toFloat() / TICKS_PER_LEVEL
+                Math.floorDiv(s.shown(), UNITS_PER_LEVEL),
+                Math.floorMod(s.shown(), UNITS_PER_LEVEL).toFloat() / UNITS_PER_LEVEL
             )
             if (s.coolingDown() || s.expired()) {
                 bar.visibility = View.GONE

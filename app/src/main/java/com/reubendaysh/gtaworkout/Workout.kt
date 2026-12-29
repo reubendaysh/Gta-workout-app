@@ -4,36 +4,69 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Build
 
 // ---- The rules. Change these numbers to tune the app. ----
-// Progress is counted in "ticks", so nothing gets lost to rounding.
-const val TICKS_TO_COMPLETE = 3   // boxes needed to complete a window
-const val TICKS_PER_LEVEL = 12    // so one completed window is 25% of a level
-const val MISS_PENALTY = 3        // a missed window takes off 25%
+// Progress is counted in "units", so nothing gets lost to rounding.
+const val UNITS_PER_LEVEL = 60
+const val UNITS_PER_WORKOUT = 15  // a completed window is 25% of a level
+const val MISS_PENALTY = 15       // a missed window takes off 25%
 const val WINDOW_HOURS = 48
 const val COOLDOWN_HOURS = 48
 const val EXPIRED_HOURS = 2     // gap after a missed window
 val REMINDER_HOURS = listOf(24, 12, 6) // notify with this long left
 const val TEST_HOUR = 5_000L      // test mode: an "hour" lasts 5 seconds
 
+// A heading on the checklist and the exercises under it.
+class Group(val name: String, val exercises: List<String>)
+
 // openAt = when the current or next window opens (0 = not started).
 // previous = the window you completed, so it can be un-completed.
-data class State(val total: Int, val openAt: Long, val ticks: Int, val previous: Long) {
-    val count get() = Integer.bitCount(ticks) // ticks has one bit per box
+data class State(
+    val workout: Workout, val total: Int, val openAt: Long, val ticks: Int, val previous: Long
+) {
+    val count get() = workout.count(ticks)
+    private val complete get() = count >= workout.needed
     private fun waiting() = openAt > System.currentTimeMillis()
-    fun coolingDown() = waiting() && count >= TICKS_TO_COMPLETE // resting after success
-    fun expired() = waiting() && count < TICKS_TO_COMPLETE      // short gap after a miss
+    fun coolingDown() = waiting() && complete // resting after success
+    fun expired() = waiting() && !complete    // short gap after a miss
     // Banked progress, plus ticks in the window that is still open.
-    fun shown() = if (waiting()) total else total + count
+    fun shown() = if (waiting()) total else total + count * workout.unitsPerTick
 }
 
-enum class Workout(val title: String, val colour: Int, val exercises: List<String>) {
-    STRENGTH("Strength", 0xFFF2A33A.toInt(), listOf("Exercise 1", "Exercise 2", "Exercise 3", "Exercise 4")),
-    CARDIO("Cardio", 0xFF4FA8FF.toInt(), listOf(
-        "Walk 10 min", "Walk another 10 min", "Walk a final 10 min",
-        "Jog 10 min", "Pedal machine 10 min"
+// needed = how many it takes to complete a window.
+// onePerGroup: true = only one tick counts from each group.
+enum class Workout(
+    val title: String, val colour: Int, val needed: Int,
+    val onePerGroup: Boolean, val groups: List<Group>
+) {
+    STRENGTH("Strength", 0xFFF2A33A.toInt(), 5, true, listOf(
+        Group("Chest and shoulders", listOf("Push-ups", "Dumbbell overhead press")),
+        Group("Back", listOf("Dumbbell rows", "Deadlifts")),
+        Group("Arms", listOf("Dumbbell curls", "Overhead extensions")),
+        Group("Legs", listOf("Bodyweight squats", "Goblet squats", "Bodyweight lunges", "Weighted lunges")),
+        Group("Core", listOf("Sit-ups", "Plank", "Crunches"))
+    )),
+    CARDIO("Cardio", 0xFF4FA8FF.toInt(), 3, false, listOf(
+        Group("Any three", listOf(
+            "Walk 10 min", "Walk another 10 min", "Walk a final 10 min",
+            "Jog 10 min", "Pedal machine 10 min", "Shadow boxing 10 min"
+        ))
     ));
+
+    val unitsPerTick get() = UNITS_PER_WORKOUT / needed
+
+    // ticks has one bit per box, numbered down the screen.
+    fun count(ticks: Int): Int {
+        if (!onePerGroup) return Integer.bitCount(ticks)
+        var first = 0
+        return groups.count { group ->
+            val mask = ((1 shl group.exercises.size) - 1) shl first
+            first += group.exercises.size
+            ticks and mask != 0
+        }
+    }
 
     // Test mode has its own save file, so it can't touch your real progress.
     private fun prefs(c: Context, test: Boolean) =
@@ -45,9 +78,10 @@ enum class Workout(val title: String, val colour: Int, val exercises: List<Strin
     // Reads the save, first catching up on anything that happened while away.
     fun state(c: Context, test: Boolean): State {
         val p = prefs(c, test)
+        if (!p.contains("${name}_units") && p.contains("${name}_openAt")) upgrade(p)
         val old = State(
-            // The last version saved whole points (3 ticks each).
-            p.getInt("${name}_total", p.getInt("${name}_points", 0) * 3),
+            this,
+            p.getInt("${name}_units", 0),
             p.getLong("${name}_openAt", 0),
             p.getInt("${name}_ticks", 0),
             p.getLong("${name}_previous", 0)
@@ -55,13 +89,13 @@ enum class Workout(val title: String, val colour: Int, val exercises: List<Strin
         var s = old
         val now = System.currentTimeMillis()
         // Cooldown is over: clear the completed boxes.
-        if (s.openAt <= now && s.count >= TICKS_TO_COMPLETE) s = s.copy(ticks = 0)
+        if (s.openAt <= now && s.count >= needed) s = s.copy(ticks = 0)
         // Missed windows: keep the ticks, take the penalty, then open again after the gap.
         if (s.openAt != 0L && now >= s.openAt + window(test)) {
             val cycle = window(test) + EXPIRED_HOURS * hour(test)
             val missed = (now - s.openAt - window(test)) / cycle + 1
             s = s.copy(
-                total = s.total + s.count - MISS_PENALTY * missed.toInt(),
+                total = s.total + s.count * unitsPerTick - MISS_PENALTY * missed.toInt(),
                 openAt = s.openAt + missed * cycle,
                 ticks = 0
             )
@@ -70,9 +104,21 @@ enum class Workout(val title: String, val colour: Int, val exercises: List<Strin
         return s
     }
 
+    // The last version counted 12 units a level and had different boxes.
+    private fun upgrade(p: SharedPreferences) {
+        val done = Integer.bitCount(p.getInt("${name}_ticks", 0)) >= 3 &&
+            p.getLong("${name}_openAt", 0) > System.currentTimeMillis()
+        val boxes = groups.sumOf { it.exercises.size }
+        p.edit()
+            .putInt("${name}_units", p.getInt("${name}_total", p.getInt("${name}_points", 0) * 3) * 5)
+            // Stay "complete" if you were resting; otherwise clear the old boxes.
+            .putInt("${name}_ticks", if (done) (1 shl boxes) - 1 else 0)
+            .apply()
+    }
+
     private fun save(c: Context, test: Boolean, s: State) {
         prefs(c, test).edit()
-            .putInt("${name}_total", s.total)
+            .putInt("${name}_units", s.total)
             .putLong("${name}_openAt", s.openAt)
             .putInt("${name}_ticks", s.ticks)
             .putLong("${name}_previous", s.previous)
@@ -89,14 +135,14 @@ enum class Workout(val title: String, val colour: Int, val exercises: List<Strin
         if (!old.coolingDown()) {
             // The very first tick starts the first window.
             if (s.openAt == 0L) s = s.copy(openAt = now)
-            if (s.count >= TICKS_TO_COMPLETE) s = s.copy(
-                total = s.total + TICKS_TO_COMPLETE,
+            if (s.count >= needed) s = s.copy(
+                total = s.total + UNITS_PER_WORKOUT,
                 previous = s.openAt,
                 openAt = now + COOLDOWN_HOURS * hour(test)
             )
-        } else if (s.count < TICKS_TO_COMPLETE) {
+        } else if (s.count < needed) {
             // Unticked after completing: take it back and reopen that window.
-            s = s.copy(total = s.total - TICKS_TO_COMPLETE, openAt = s.previous)
+            s = s.copy(total = s.total - UNITS_PER_WORKOUT, openAt = s.previous)
         }
         save(c, test, s)
         schedule(c, test)
@@ -105,7 +151,7 @@ enum class Workout(val title: String, val colour: Int, val exercises: List<Strin
     // Test mode: open a window right now instead of waiting for a tick.
     fun startTest(c: Context) {
         reset(c, true)
-        save(c, true, State(0, System.currentTimeMillis(), 0, 0))
+        save(c, true, State(this, 0, System.currentTimeMillis(), 0, 0))
         schedule(c, true)
     }
 
@@ -130,7 +176,7 @@ enum class Workout(val title: String, val colour: Int, val exercises: List<Strin
     fun reset(c: Context, test: Boolean) {
         c.getSystemService(AlarmManager::class.java).cancel(alarm(c, test, 0))
         prefs(c, test).edit()
-            .remove("${name}_total").remove("${name}_openAt")
+            .remove("${name}_units").remove("${name}_total").remove("${name}_openAt")
             .remove("${name}_ticks").remove("${name}_previous")
             .apply()
     }

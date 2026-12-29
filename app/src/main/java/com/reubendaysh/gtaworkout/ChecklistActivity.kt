@@ -52,18 +52,28 @@ class ChecklistActivity : Activity() {
             setPadding(0, 0, 0, pad / 2)
         }
         page.addView(message)
-        workout.exercises.forEachIndexed { index, name ->
-            val box = CheckBox(this).apply {
-                text = name
-                textSize = 18f
-                setTextColor(Color.WHITE)
-                buttonTintList = ColorStateList.valueOf(workout.colour)
-                setPadding(pad / 2, pad / 2, 0, pad / 2)
-                // A click only happens when you tap, not when the screen redraws.
-                setOnClickListener { toggle(index, isChecked) }
+        var index = 0 // boxes are numbered down the whole screen
+        for (group in workout.groups) {
+            page.addView(TextView(this).apply {
+                text = if (workout.onePerGroup) "${group.name} (pick one)" else group.name
+                textSize = 14f
+                setTextColor(Color.LTGRAY)
+                setPadding(0, pad / 2, 0, 0)
+            })
+            for (name in group.exercises) {
+                val number = index++
+                val box = CheckBox(this).apply {
+                    text = name
+                    textSize = 18f
+                    setTextColor(Color.WHITE)
+                    buttonTintList = ColorStateList.valueOf(workout.colour)
+                    setPadding(pad / 2, pad / 3, 0, pad / 3)
+                    // A click only happens when you tap, not when the screen redraws.
+                    setOnClickListener { toggle(number, isChecked) }
+                }
+                boxes.add(box)
+                page.addView(box, LinearLayout.LayoutParams(-1, -2))
             }
-            boxes.add(box)
-            page.addView(box, LinearLayout.LayoutParams(-1, -2))
         }
         setContentView(ScrollView(this).apply {
             setBackgroundColor(0xFF111111.toInt())
@@ -81,11 +91,12 @@ class ChecklistActivity : Activity() {
         val after = workout.state(this, test)
         refresh()
         if (!on || before.coolingDown()) return
-        val level = Math.floorDiv(after.shown(), TICKS_PER_LEVEL)
+        val level = Math.floorDiv(after.shown(), UNITS_PER_LEVEL)
         show(when {
-            level > Math.floorDiv(before.shown(), TICKS_PER_LEVEL) -> "Level up! ${workout.title} level $level"
+            level > Math.floorDiv(before.shown(), UNITS_PER_LEVEL) -> "Level up! ${workout.title} level $level"
             after.coolingDown() -> "${workout.title} workout complete"
-            else -> "Progress made: ${after.count} of $TICKS_TO_COMPLETE"
+            after.count > before.count -> "Progress made: ${after.count} of ${workout.needed}"
+            else -> return
         })
     }
 
@@ -103,6 +114,7 @@ class ChecklistActivity : Activity() {
         }
         message.text = if (s.expired()) "Workout window expired."
             else if (s.coolingDown()) "Workout complete. Rest and Recover."
-            else "Tick any $TICKS_TO_COMPLETE to complete this workout."
+            else if (workout.onePerGroup) "Tick one in each group to complete this workout."
+            else "Tick any ${workout.needed} to complete this workout."
     }
 }
