@@ -72,9 +72,12 @@ class MainActivity : Activity() {
                     if (on) it.startTest(this@MainActivity) else it.reset(this@MainActivity, true)
                 }
                 preview.visibility = if (on) View.VISIBLE else View.GONE
+                if (!on) testMode.visibility = View.GONE
                 refresh()
             }
         }
+        // Hidden unless it's on. Hold your profile picture to show it.
+        testMode.visibility = if (testMode.isChecked) View.VISIBLE else View.GONE
         page.addView(testMode, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(32) })
 
         preview = Button(this).apply {
@@ -121,6 +124,7 @@ class MainActivity : Activity() {
             }
         }
         showPhoto()
+        photo.setOnLongClickListener { testMode.visibility = View.VISIBLE; true }
         addView(photo, LinearLayout.LayoutParams(dp(48), dp(48)))
         val name = text(profile.getString("name", "Tap to set name")!!, 20f, Color.WHITE)
         name.setPadding(dp(12), 0, 0, 0)

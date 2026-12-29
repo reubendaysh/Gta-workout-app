@@ -49,8 +49,10 @@ enum class Workout(
         )),
         Group("Arms", listOf("Dumbbell curls (biceps)", "Overhead extensions (triceps)")),
         Group("Legs", listOf(
-            "Bodyweight squats (quads, glutes)", "Goblet squats (quads, glutes)",
-            "Bodyweight lunges (quads, glutes)", "Weighted lunges (quads, glutes)",
+            "Bodyweight squats (quads, glutes, inner thighs)",
+            "Goblet squats (adds load, core, upper back)",
+            "Bodyweight lunges (quads, glutes, side hips, balance)",
+            "Weighted lunges (adds load, grip)",
             "Calf raises (calves)"
         )),
         Group("Core", listOf("Sit-ups (abs, hip flexors)", "Plank (whole core)", "Crunches (abs)"))
