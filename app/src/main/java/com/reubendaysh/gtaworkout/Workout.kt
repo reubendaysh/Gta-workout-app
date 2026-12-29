@@ -30,7 +30,10 @@ data class State(val total: Int, val openAt: Long, val ticks: Int, val previous:
 
 enum class Workout(val title: String, val colour: Int, val exercises: List<String>) {
     STRENGTH("Strength", 0xFFF2A33A.toInt(), listOf("Exercise 1", "Exercise 2", "Exercise 3", "Exercise 4")),
-    CARDIO("Cardio", 0xFF4FA8FF.toInt(), listOf("Activity 1", "Activity 2", "Activity 3", "Activity 4"));
+    CARDIO("Cardio", 0xFF4FA8FF.toInt(), listOf(
+        "Walk 10 min", "Walk another 10 min", "Walk a final 10 min",
+        "Jog 10 min", "Pedal machine 10 min"
+    ));
 
     // Test mode has its own save file, so it can't touch your real progress.
     private fun prefs(c: Context, test: Boolean) =
