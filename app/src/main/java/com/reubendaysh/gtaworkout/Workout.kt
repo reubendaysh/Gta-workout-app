@@ -25,7 +25,7 @@ class Group(val name: String, val exercises: List<Exercise>)
 // previous = the window you completed, so it can be un-completed.
 data class State(
     val workout: Workout, val total: Int, val openAt: Long, val ticks: Int, val previous: Long,
-    val history: String = ""
+    val history: List<Entry> = emptyList()
 ) {
     val count get() = workout.count(ticks)
     private val complete get() = count >= workout.needed
@@ -60,6 +60,20 @@ enum class Workout(
 
     val unitsPerTick get() = UNITS_PER_WORKOUT / needed
 
+    fun names(ticks: Int) = groups.flatMap { it.exercises }
+        .filterIndexed { i, _ -> ticks and (1 shl i) != 0 }.map { it.name }
+
+    private fun loadHistory(p: SharedPreferences): List<Entry> {
+        p.getString("${name}_log", null)?.let { return decode(it) }
+        // The last version only saved 1 (completed) or 0 (missed).
+        val old = p.getString("${name}_history", "")!!
+        val ticks = p.getInt("${name}_ticks", 0)
+        return old.mapIndexed { i, c ->
+            val latestDone = i == old.lastIndex && c == '1' && count(ticks) >= needed
+            Entry(c == '1', 0, if (latestDone) names(ticks) else emptyList())
+        }
+    }
+
     // ticks has one bit per box, numbered down the screen.
     fun count(ticks: Int) = Integer.bitCount(ticks)
 
@@ -80,7 +94,7 @@ enum class Workout(
             p.getLong("${name}_openAt", 0),
             p.getInt("${name}_ticks", 0),
             p.getLong("${name}_previous", 0),
-            p.getString("${name}_history", "")!!
+            loadHistory(p)
         )
         var s = old
         val now = System.currentTimeMillis()
@@ -94,7 +108,11 @@ enum class Workout(
                 total = s.total + s.count * unitsPerTick - MISS_PENALTY * missed.toInt(),
                 openAt = s.openAt + missed * cycle,
                 ticks = 0,
-                history = (s.history + "0".repeat(minOf(missed, 11).toInt())).takeLast(11)
+                // The first missed window keeps whatever you had ticked.
+                history = (s.history + (maxOf(0L, missed - HISTORY_KEPT) until missed).map { i ->
+                    Entry(false, s.openAt + window(test) + i * cycle,
+                        if (i == 0L) names(s.ticks) else emptyList())
+                }).takeLast(HISTORY_KEPT)
             )
         }
         if (s != old) save(c, test, s)
@@ -119,7 +137,7 @@ enum class Workout(
             .putLong("${name}_openAt", s.openAt)
             .putInt("${name}_ticks", s.ticks)
             .putLong("${name}_previous", s.previous)
-            .putString("${name}_history", s.history)
+            .putString("${name}_log", encode(s.history))
             .apply()
     }
 
@@ -136,7 +154,7 @@ enum class Workout(
             if (s.count >= needed) s = s.copy(
                 total = s.total + UNITS_PER_WORKOUT,
                 previous = s.openAt,
-                history = (s.history + "1").takeLast(11),
+                history = (s.history + Entry(true, now, names(ticks))).takeLast(HISTORY_KEPT),
                 openAt = now + COOLDOWN_HOURS * hour(test)
             )
         } else if (s.count < needed) {
@@ -145,6 +163,10 @@ enum class Workout(
                 total = s.total - UNITS_PER_WORKOUT, openAt = s.previous,
                 history = s.history.dropLast(1)
             )
+        }
+        // Changed boxes while resting: update what that workout recorded.
+        if (old.coolingDown() && s.count >= needed && s.history.lastOrNull()?.done == true) {
+            s = s.copy(history = s.history.dropLast(1) + s.history.last().copy(names = names(ticks)))
         }
         save(c, test, s)
         schedule(c, test)
@@ -179,7 +201,7 @@ enum class Workout(
         c.getSystemService(AlarmManager::class.java).cancel(alarm(c, test, 0))
         prefs(c, test).edit()
             .remove("${name}_units").remove("${name}_total").remove("${name}_openAt")
-            .remove("${name}_ticks").remove("${name}_previous").remove("${name}_history")
+            .remove("${name}_ticks").remove("${name}_previous").remove("${name}_history").remove("${name}_log")
             .apply()
     }
 

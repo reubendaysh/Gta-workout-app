@@ -27,6 +27,9 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
@@ -169,7 +172,8 @@ class MainActivity : Activity() {
 
     private val test get() = testMode.isChecked
 
-    // The last 10 windows: filled = completed, outline = missed, small = none yet.
+    // The last 10 windows: filled = completed, faded = partly, outline = missed.
+    // Tap a circle to see what was ticked.
     private fun history(page: LinearLayout, workout: Workout) {
         page.addView(text(workout.title, 14f, Color.WHITE).apply { setPadding(0, dp(12), 0, dp(8)) })
         val line = LinearLayout(this)
@@ -177,26 +181,40 @@ class MainActivity : Activity() {
         dots.forEach { dot ->
             val slot = FrameLayout(this)
             slot.addView(dot, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-            line.addView(slot, LinearLayout.LayoutParams(0, dp(24), 1f))
+            line.addView(slot, LinearLayout.LayoutParams(0, dp(40), 1f))
         }
         page.addView(line)
         refreshers.add {
             val past = workout.state(this, test).history.takeLast(10)
-            line.contentDescription = "${workout.title}: ${past.count { it == '1' }} of ${past.length} recent windows completed"
+            line.contentDescription = "${workout.title}: ${past.count { it.done }} of ${past.length} recent windows completed"
             dots.forEachIndexed { i, dot ->
                 val result = past.getOrNull(i)
                 dot.scaleX = if (result == null) 0.3f else 1f
                 dot.scaleY = dot.scaleX
                 dot.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    when (result) {
-                        '1' -> setColor(workout.colour)
-                        '0' -> setStroke(dp(2), workout.colour)
-                        else -> setColor(0xFF555555.toInt())
+                    if (result == null) setColor(0xFF555555.toInt())
+                    else if (result.done) setColor(workout.colour)
+                    else {
+                        setStroke(dp(2), workout.colour)
+                        if (result.names.isNotEmpty()) setColor((workout.colour and 0x00FFFFFF) or 0x66000000)
                     }
                 }
+                val slot = dot.parent as View
+                slot.setOnClickListener(result?.let { entry -> View.OnClickListener { details(workout, entry) } })
+                slot.isClickable = result != null
             }
         }
+    }
+
+    private fun details(workout: Workout, entry: Entry) {
+        val result = if (entry.done) "completed" else if (entry.names.isEmpty()) "missed" else "partly done"
+        val date = if (entry.time == 0L) "Date not recorded"
+            else SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()).format(Date(entry.time))
+        val done = if (entry.names.isNotEmpty()) entry.names.joinToString("\n") { "• $it" }
+            else if (entry.done) "Exercises not recorded" else "Nothing ticked"
+        AlertDialog.Builder(this).setTitle("${workout.title}: $result")
+            .setMessage("$date\n\n$done").setPositiveButton("Close", null).show()
     }
 
     private fun row(workout: Workout): LinearLayout {
