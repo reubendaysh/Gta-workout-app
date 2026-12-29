@@ -1,6 +1,7 @@
 package com.reubendaysh.gtaworkout
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
@@ -52,6 +53,11 @@ class ChecklistActivity : Activity() {
             setPadding(0, 0, 0, pad / 2)
         }
         page.addView(message)
+        page.addView(TextView(this).apply {
+            text = "Hold an exercise for info."
+            textSize = 12f
+            setTextColor(Color.GRAY)
+        })
         var index = 0 // boxes are numbered down the whole screen
         for (group in workout.groups) {
             page.addView(TextView(this).apply {
@@ -60,16 +66,22 @@ class ChecklistActivity : Activity() {
                 setTextColor(Color.LTGRAY)
                 setPadding(0, pad / 2, 0, 0)
             })
-            for (name in group.exercises) {
+            for (exercise in group.exercises) {
                 val number = index++
                 val box = CheckBox(this).apply {
-                    text = name
+                    text = exercise.label
                     textSize = 18f
                     setTextColor(Color.WHITE)
                     buttonTintList = ColorStateList.valueOf(workout.colour)
                     setPadding(pad / 2, pad / 3, 0, pad / 3)
                     // A click only happens when you tap, not when the screen redraws.
                     setOnClickListener { toggle(number, isChecked) }
+                    setOnLongClickListener {
+                        AlertDialog.Builder(this@ChecklistActivity)
+                            .setTitle(exercise.name).setMessage(exercise.info)
+                            .setPositiveButton("Close", null).show()
+                        true // handled, so holding doesn't tick the box
+                    }
                 }
                 boxes.add(box)
                 page.addView(box, LinearLayout.LayoutParams(-1, -2))

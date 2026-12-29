@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -18,6 +19,7 @@ import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -76,6 +78,8 @@ class MainActivity : Activity() {
                 refresh()
             }
         }
+        page.addView(text("History", 16f, grey).apply { setPadding(0, dp(32), 0, dp(4)) })
+        Workout.values().forEach { history(page, it) }
         // Hidden unless it's on. Hold your profile picture to show it.
         testMode.visibility = if (testMode.isChecked) View.VISIBLE else View.GONE
         page.addView(testMode, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(32) })
@@ -164,6 +168,36 @@ class MainActivity : Activity() {
     }
 
     private val test get() = testMode.isChecked
+
+    // The last 10 windows: filled = completed, outline = missed, small = none yet.
+    private fun history(page: LinearLayout, workout: Workout) {
+        page.addView(text(workout.title, 14f, Color.WHITE).apply { setPadding(0, dp(12), 0, dp(8)) })
+        val line = LinearLayout(this)
+        val dots = List(10) { View(this) }
+        dots.forEach { dot ->
+            val slot = FrameLayout(this)
+            slot.addView(dot, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+            line.addView(slot, LinearLayout.LayoutParams(0, dp(24), 1f))
+        }
+        page.addView(line)
+        refreshers.add {
+            val past = workout.state(this, test).history.takeLast(10)
+            line.contentDescription = "${workout.title}: ${past.count { it == '1' }} of ${past.length} recent windows completed"
+            dots.forEachIndexed { i, dot ->
+                val result = past.getOrNull(i)
+                dot.scaleX = if (result == null) 0.3f else 1f
+                dot.scaleY = dot.scaleX
+                dot.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    when (result) {
+                        '1' -> setColor(workout.colour)
+                        '0' -> setStroke(dp(2), workout.colour)
+                        else -> setColor(0xFF555555.toInt())
+                    }
+                }
+            }
+        }
+    }
 
     private fun row(workout: Workout): LinearLayout {
         val ring = Ring(this)

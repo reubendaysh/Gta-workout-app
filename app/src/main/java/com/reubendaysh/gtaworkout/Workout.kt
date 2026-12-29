@@ -19,12 +19,13 @@ val REMINDER_HOURS = listOf(24, 12, 6) // notify with this long left
 const val TEST_HOUR = 5_000L      // test mode: an "hour" lasts 5 seconds
 
 // A heading on the checklist and the exercises under it.
-class Group(val name: String, val exercises: List<String>)
+class Group(val name: String, val exercises: List<Exercise>)
 
 // openAt = when the current or next window opens (0 = not started).
 // previous = the window you completed, so it can be un-completed.
 data class State(
-    val workout: Workout, val total: Int, val openAt: Long, val ticks: Int, val previous: Long
+    val workout: Workout, val total: Int, val openAt: Long, val ticks: Int, val previous: Long,
+    val history: String = ""
 ) {
     val count get() = workout.count(ticks)
     private val complete get() = count >= workout.needed
@@ -41,26 +42,19 @@ enum class Workout(
     val groups: List<Group>
 ) {
     STRENGTH("Strength", 0xFFF2A33A.toInt(), 5, listOf(
-        Group("Chest and shoulders", listOf(
-            "Push-ups (chest, triceps)", "Dumbbell overhead press (shoulders, triceps)"
-        )),
-        Group("Back", listOf(
-            "Dumbbell rows (upper back, lats)", "Deadlifts (hamstrings, glutes, lower back)"
-        )),
-        Group("Arms", listOf("Dumbbell curls (biceps)", "Overhead extensions (triceps)")),
+        Group("Chest and shoulders", listOf(Exercises.pushUps, Exercises.press)),
+        Group("Back", listOf(Exercises.rows, Exercises.deadlifts)),
+        Group("Arms", listOf(Exercises.curls, Exercises.extensions)),
         Group("Legs", listOf(
-            "Bodyweight squats (quads, glutes, inner thighs)",
-            "Goblet squats (adds load, core, upper back)",
-            "Bodyweight lunges (quads, glutes, side hips, balance)",
-            "Weighted lunges (adds load, grip)",
-            "Calf raises (calves)"
+            Exercises.squats, Exercises.goblet, Exercises.lunges,
+            Exercises.weightedLunges, Exercises.calfRaises
         )),
-        Group("Core", listOf("Sit-ups (abs, hip flexors)", "Plank (whole core)", "Crunches (abs)"))
+        Group("Core", listOf(Exercises.sitUps, Exercises.plank, Exercises.crunches))
     )),
     CARDIO("Cardio", 0xFF4FA8FF.toInt(), 3, listOf(
         Group("Any three", listOf(
-            "Walk 10 min", "Walk another 10 min", "Walk a final 10 min",
-            "Jog 10 min", "Pedal machine 10 min", "Shadow boxing 10 min"
+            Exercises.walk1, Exercises.walk2, Exercises.walk3,
+            Exercises.jog, Exercises.pedal, Exercises.boxing
         ))
     ));
 
@@ -85,7 +79,8 @@ enum class Workout(
             p.getInt("${name}_units", 0),
             p.getLong("${name}_openAt", 0),
             p.getInt("${name}_ticks", 0),
-            p.getLong("${name}_previous", 0)
+            p.getLong("${name}_previous", 0),
+            p.getString("${name}_history", "")!!
         )
         var s = old
         val now = System.currentTimeMillis()
@@ -98,7 +93,8 @@ enum class Workout(
             s = s.copy(
                 total = s.total + s.count * unitsPerTick - MISS_PENALTY * missed.toInt(),
                 openAt = s.openAt + missed * cycle,
-                ticks = 0
+                ticks = 0,
+                history = (s.history + "0".repeat(minOf(missed, 11).toInt())).takeLast(11)
             )
         }
         if (s != old) save(c, test, s)
@@ -123,6 +119,7 @@ enum class Workout(
             .putLong("${name}_openAt", s.openAt)
             .putInt("${name}_ticks", s.ticks)
             .putLong("${name}_previous", s.previous)
+            .putString("${name}_history", s.history)
             .apply()
     }
 
@@ -139,11 +136,15 @@ enum class Workout(
             if (s.count >= needed) s = s.copy(
                 total = s.total + UNITS_PER_WORKOUT,
                 previous = s.openAt,
+                history = (s.history + "1").takeLast(11),
                 openAt = now + COOLDOWN_HOURS * hour(test)
             )
         } else if (s.count < needed) {
             // Unticked after completing: take it back and reopen that window.
-            s = s.copy(total = s.total - UNITS_PER_WORKOUT, openAt = s.previous)
+            s = s.copy(
+                total = s.total - UNITS_PER_WORKOUT, openAt = s.previous,
+                history = s.history.dropLast(1)
+            )
         }
         save(c, test, s)
         schedule(c, test)
@@ -178,7 +179,7 @@ enum class Workout(
         c.getSystemService(AlarmManager::class.java).cancel(alarm(c, test, 0))
         prefs(c, test).edit()
             .remove("${name}_units").remove("${name}_total").remove("${name}_openAt")
-            .remove("${name}_ticks").remove("${name}_previous")
+            .remove("${name}_ticks").remove("${name}_previous").remove("${name}_history")
             .apply()
     }
 
